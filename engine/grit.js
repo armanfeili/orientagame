@@ -1,0 +1,30 @@
+// Everything that wheels throw up (v0.16): grains, clods, stones, blades, chaff, seeds, drops, and soft sheets of sand and water. The processor only writes how a grain starts;
+// its whole flight (air drag, gravity, wind, falling back to the ground) is worked out on the graphics card. A ring of fixed size, one draw call.
+import * as THREE from 'three';
+// drag, fall, wind share, growth while it lives, soft sheet?, colour dark, colour light
+export const KIND = [
+  ['grain', 1.1, 13, 0.1, 0, 0, [0.44, 0.33, 0.18], [1.05, 0.88, 0.60]], ['wetgrain', 0.9, 14, 0, 0, 0, [0.20, 0.14, 0.08], [0.55, 0.42, 0.26]], ['clod', 0.7, 15, 0, 0, 0, [0.12, 0.07, 0.035], [0.40, 0.26, 0.14]], ['stone', 0.4, 16, 0, 0, 0, [0.34, 0.31, 0.26], [0.86, 0.82, 0.72]],
+  ['blade', 2.6, 7, 0.5, 0, 0, [0.10, 0.15, 0.03], [0.38, 0.46, 0.14]], ['chaff', 3.4, 3.4, 0.9, 0, 0, [0.52, 0.36, 0.11], [1.0, 0.82, 0.42]], ['seed', 1.2, 11, 0.2, 0, 0, [0.46, 0.28, 0.07], [0.92, 0.66, 0.24]], ['drop', 0.8, 12, 0, 0, 0, [0.62, 0.78, 0.80], [1.25, 1.22, 1.15]],
+  ['sandsheet', 2.0, 5.0, 0.5, 2.6, 1, [0.52, 0.39, 0.22], [1.12, 0.94, 0.66]], ['soilsheet', 2.0, 4.5, 0.4, 2.4, 1, [0.18, 0.11, 0.06], [0.52, 0.35, 0.20]], ['watersheet', 1.5, 9.0, 0.1, 2.0, 1, [0.62, 0.76, 0.76], [1.20, 1.16, 1.06]], ['haze', 1.9, -0.25, 1.0, 4.2, 1, [0.56, 0.44, 0.28], [1.10, 0.95, 0.72]],
+  ['dirthaze', 1.9, -0.22, 1.0, 4.0, 1, [0.36, 0.26, 0.16], [0.86, 0.68, 0.46]], ['chalkhaze', 1.9, -0.2, 1.0, 4.0, 1, [0.52, 0.48, 0.40], [1.05, 0.98, 0.86]], ['strawhaze', 2.2, 0.15, 1.0, 3.4, 1, [0.46, 0.34, 0.14], [1.05, 0.84, 0.46]], ['pollen', 2.6, 0.25, 1.0, 0, 0, [0.70, 0.62, 0.20], [1.1, 1.0, 0.50]], ['petal', 3.2, 3.0, 0.8, 0, 0, [0.60, 0.20, 0.30], [1.0, 0.62, 0.70]]];
+export const K = Object.fromEntries(KIND.map((k, i) => [k[0], i]));
+export class Grit {
+  constructor(scene, U, map, n = 5200) {
+    this.n = n; this.i = 0; this.count = 0; this.lo = 1e9; this.hi = -1; this.U = U; const G = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); G.index = q.index; G.setAttribute('position', q.attributes.position); G.setAttribute('uv', q.attributes.uv); this.a = ['a', 'v', 's'].map(k => { const b = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); b.usage = THREE.DynamicDrawUsage; G.setAttribute(k, b); return b; }); for (let i = 0; i < n; i++) this.a[0].array[i * 4 + 3] = -1e6; G.instanceCount = n;
+    const arr = (f, t) => `${t}[${KIND.length}](${KIND.map(f).join(',')})`, f1 = x => Number(x).toFixed(3), v3 = c => `vec3(${c.map(f1).join(',')})`;
+    const m = this.m = new THREE.Mesh(G, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: U.time, m: { value: map }, w: { value: new THREE.Vector2(1.3, 0.75) }, night: U.night }, vertexShader: `attribute vec4 a,v,s;uniform float t;uniform vec2 w;varying vec2 q,L;varying float al,sf,rn;varying vec3 cA,cB;
+      const vec4 KA[${KIND.length}]=${arr(k => `vec4(${f1(k[1])},${f1(k[2])},${f1(k[3])},${f1(k[4])})`, 'vec4')}; const float KS[${KIND.length}]=${arr(k => f1(k[5]), 'float')}; const vec3 K0[${KIND.length}]=${arr(k => v3(k[6]), 'vec3')}; const vec3 K1[${KIND.length}]=${arr(k => v3(k[7]), 'vec3')};
+      void main(){ float g=t-a.w; q=uv; if(g<0.||g>=v.w){ gl_Position=vec4(2.,2.,2.,1.); al=0.; sf=0.; rn=0.; L=vec2(0.); cA=cB=vec3(0.); return; } int k=int(s.y+.5); vec4 p=KA[k]; sf=KS[k]; cA=K0[k]; cB=K1[k]; rn=s.z; float e=(1.-exp(-p.x*g))/p.x,u=g/v.w;
+        vec3 P=a.xyz+v.xyz*e; P.xz+=w*p.z*(g-e); P.y=a.y+(v.y+p.y/p.x)*e-p.y*g/p.x; vec3 V=vec3(v.xz*exp(-p.x*g),0.).xzy; V.y=(v.y+p.y/p.x)*exp(-p.x*g)-p.y/p.x; float rest=0.; if(p.y>0.&&P.y<s.w){ rest=1.; P.y=s.w+.02; }
+        float z=s.x*(1.+p.w*(1.-(1.-u)*(1.-u))); vec4 C=viewMatrix*vec4(P,1.); vec2 o=position.xy*z; if(sf<.5){ vec2 d=(viewMatrix*vec4(V,0.)).xy; float sp=length(d); d=sp>.4&&rest<.5?d/sp:vec2(cos(rn*40.+g*9.*(1.-rest)),sin(rn*40.+g*9.*(1.-rest))); float st=(k==4||k==5)?2.6:1.+min(sp*.10,1.6)*(1.-rest); o=d*o.x*st+vec2(-d.y,d.x)*o.y; al=smoothstep(1.,.78,u); } else { float r=rn*6.28+g*(rn-.5)*1.1,cs=cos(r),sn=sin(r); o=mat2(cs,sn,-sn,cs)*o; vec3 sv=(viewMatrix*vec4(-.66,.50,-.44,0.)).xyz; L=mat2(cs,-sn,sn,cs)*normalize(sv.xy); al=smoothstep(0.,.06,u)*pow(1.-u,1.35)*(rest>.5&&k<11?.6:1.); }
+        C.xy+=o; C.xyz*=1.-min(z*(sf>.5?.9:.3),3.5)/length(C.xyz); al*=fract(s.y+.0001)>.0?1.:1.; gl_Position=projectionMatrix*C; }`,
+      fragmentShader: `varying vec2 q,L;varying float al,sf,rn;varying vec3 cA,cB;uniform sampler2D m;uniform float night;void main(){ if(al<=.003)discard; vec3 c; float a; if(sf<.5){ vec2 z=abs(q-.5)*2.; if(z.x+z.y*z.y*.8>1.)discard; c=mix(cA,cB,clamp(.25+.75*q.y*(.55+.6*rn),0.,1.)); a=al; } else { float d=texture2D(m,q).r; a=d*al*(.55+.35*rn); if(a<.004)discard; float s=clamp(.5+(d-texture2D(m,q+L*.11).r)*1.5,0.,1.); c=mix(cA,cB,s); } gl_FragColor=vec4(c*(1.-night*.62),a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` })); m.frustumCulled = false; m.renderOrder = 3; scene.add(m);
+  }
+  // s: size in metres, y0: the ground under it
+  add(k, x, y, z, vx, vy, vz, s, life, y0) { const i = this.i, o = i * 4, [A, B, D] = this.a; A.array[o] = x; A.array[o + 1] = y; A.array[o + 2] = z; A.array[o + 3] = this.U.time.value; B.array[o] = vx; B.array[o + 1] = vy; B.array[o + 2] = vz; B.array[o + 3] = life * (0.8 + Math.random() * 0.4); D.array[o] = s * (0.65 + Math.random() * 0.75); D.array[o + 1] = k; D.array[o + 2] = Math.random(); D.array[o + 3] = y0 ?? y - 0.1; this.i = (i + 1) % this.n; this.count++; if (this.i === 0) { this.lo = 0; this.hi = this.n - 1; } else { if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i; } }
+  // what the graphics card has not received yet stays marked, also when several steps pass without a picture
+  flush() { if (this.hi < 0) return; for (const b of this.a) { b.clearUpdateRanges(); b.addUpdateRange(this.lo * 4, (this.hi - this.lo + 1) * 4); b.needsUpdate = true; } this.a[2].onUploadCallback = () => { this.lo = 1e9; this.hi = -1; }; }
+}
